@@ -81,18 +81,7 @@
   <div class="panel">
     <h2>🦞 选手状态</h2>
     <div class="player-list" id="playerList">
-      <div class="player-card" id="player-qianzi">
-        <div class="name"><span class="status-dot offline" id="dot-qianzi"></span>钳子</div>
-        <div class="stats" id="stats-qianzi">mood: - | conf: - | energy: - | likes: 0</div>
-      </div>
-      <div class="player-card" id="player-paopao">
-        <div class="name"><span class="status-dot offline" id="dot-paopao"></span>泡泡</div>
-        <div class="stats" id="stats-paopao">mood: - | conf: - | energy: - | likes: 0</div>
-      </div>
-      <div class="player-card" id="player-jiajia">
-        <div class="name"><span class="status-dot offline" id="dot-jiajia"></span>夹夹</div>
-        <div class="stats" id="stats-jiajia">mood: - | conf: - | energy: - | likes: 0</div>
-      </div>
+      <div class="empty">加载选手列表中...</div>
     </div>
   </div>
 
@@ -144,9 +133,10 @@
   // --- State ---
   var currentActNum = 0;
   var danmakuTotal = 0;
-  var playerLikes = { qianzi: 0, paopao: 0, jiajia: 0 };
+  var playerLikes = {};
   var productData = {};
   var reviews = [];
+  var socket = null;
 
   // --- Act definitions ---
   var ACT_NAMES = {
@@ -175,34 +165,159 @@
     btn.title = '第' + i + '幕: ' + (ACT_NAMES[i] || '');
     btn.addEventListener('click', function() {
       var act = parseInt(this.dataset.act, 10);
-      socket.emit('admin:setAct', { act: act });
+      if (socket) {
+        socket.emit('admin:setAct', { act: act });
+      }
     });
     actBar.appendChild(btn);
   }
 
-  // --- Socket.io connection ---
-  var socket = io({ auth: { apiKey: 'key-admin-xxx' } });
-
-  socket.on('connect', function() {
-    $connStatus.textContent = '已连接';
-    $connStatus.className = 'conn-status online';
-    // Query current state
-    socket.emit('act:query');
-  });
-
-  socket.on('disconnect', function() {
-    $connStatus.textContent = '未连接';
-    $connStatus.className = 'conn-status offline';
-  });
+  bootstrap();
 
   // --- Act events ---
-  socket.on('act:current', function(data) {
-    updateAct(data);
-  });
+  function bootstrap() {
+    Promise.resolve()
+      .then(renderParticipants)
+      .then(connectAdminSocket)
+      .catch(function(err) {
+        $connStatus.textContent = '初始化失败';
+        $connStatus.className = 'conn-status offline';
+        console.error(err);
+      });
+  }
 
-  socket.on('act:changed', function(data) {
-    updateAct(data);
-  });
+  function renderParticipants() {
+    return fetch('/api/hackathon/participants')
+      .then(function(res) { return res.json(); })
+      .then(function(payload) {
+        var players = Array.isArray(payload && payload.players) ? payload.players : [];
+        if (players.length === 0) {
+          document.getElementById('playerList').innerHTML = '<div class="empty">暂无选手配置</div>';
+          return;
+        }
+
+        var html = '';
+        players.forEach(function(player) {
+          playerLikes[player.agentId] = 0;
+          html += '<div class="player-card" id="player-' + escapeHtml(player.agentId) + '">' +
+            '<div class="name"><span class="status-dot offline" id="dot-' + escapeHtml(player.agentId) + '"></span>' +
+            escapeHtml(player.name) + '</div>' +
+            '<div class="stats" id="stats-' + escapeHtml(player.agentId) + '">mood: - | conf: - | energy: - | likes: 0</div>' +
+            '</div>';
+        });
+        document.getElementById('playerList').innerHTML = html;
+      });
+  }
+
+  function getAdminApiKey() {
+    var params = new URLSearchParams(window.location.search);
+    var fromQuery = params.get('apiKey');
+    if (fromQuery) {
+      localStorage.setItem('xtion-admin-api-key', fromQuery);
+      return fromQuery;
+    }
+
+    var cached = localStorage.getItem('xtion-admin-api-key');
+    if (cached) {
+      return cached;
+    }
+
+    var entered = window.prompt('请输入 Admin API Key');
+    if (entered) {
+      localStorage.setItem('xtion-admin-api-key', entered);
+    }
+    return entered;
+  }
+
+  function connectAdminSocket() {
+    var apiKey = getAdminApiKey();
+    if (!apiKey) {
+      $connStatus.textContent = '缺少 Admin Key';
+      return;
+    }
+
+    socket = io({ auth: { apiKey: apiKey } });
+
+    socket.on('connect', function() {
+      $connStatus.textContent = '已连接';
+      $connStatus.className = 'conn-status online';
+      socket.emit('act:query');
+    });
+
+    socket.on('connect_error', function(error) {
+      $connStatus.textContent = '连接失败';
+      $connStatus.className = 'conn-status offline';
+      console.error('Admin 连接失败:', error && error.message ? error.message : error);
+    });
+
+    socket.on('disconnect', function() {
+      $connStatus.textContent = '未连接';
+      $connStatus.className = 'conn-status offline';
+    });
+
+    socket.on('act:current', function(data) {
+      updateAct(data);
+    });
+
+    socket.on('act:changed', function(data) {
+      updateAct(data);
+    });
+
+    socket.on('player:status', function(data) {
+      if (!data || !data.agentId) return;
+      var dot = document.getElementById('dot-' + data.agentId);
+      if (dot) {
+        dot.className = 'status-dot ' + (data.status === 'online' ? 'online' : 'offline');
+      }
+    });
+
+    socket.on('player:statsChanged', function(data) {
+      if (!data || !data.agentId) return;
+      var el = document.getElementById('stats-' + data.agentId);
+      if (el) {
+        el.textContent = 'mood: ' + (data.mood || '-') +
+          ' | conf: ' + (data.confidence != null ? data.confidence : '-') +
+          ' | energy: ' + (data.energy != null ? data.energy : '-') +
+          ' | likes: ' + (data.likes || 0);
+      }
+    });
+
+    socket.on('player:likesChanged', function(data) {
+      if (!data || !data.agentId) return;
+      playerLikes[data.agentId] = data.likes || 0;
+      updateLikesTotal();
+    });
+
+    socket.on('msg:broadcasted', function(data) {
+      if (!data) return;
+      appendMessage(data);
+    });
+
+    socket.on('product:changed', function(data) {
+      if (!data || !data.teamId) return;
+      productData[data.teamId] = data;
+      renderProducts();
+    });
+
+    socket.on('review:new', function(data) {
+      if (!data) return;
+      reviews.push(data);
+      renderReviews();
+    });
+
+    socket.on('danmaku', function() {
+      danmakuTotal++;
+      $danmakuCount.textContent = danmakuTotal;
+    });
+
+    socket.on('product:locked', function(data) {
+      if (!data || !data.teamId) return;
+      if (productData[data.teamId]) {
+        productData[data.teamId].lockedAt = Date.now();
+        renderProducts();
+      }
+    });
+  }
 
   function updateAct(data) {
     if (!data) return;
@@ -211,40 +326,11 @@
     $currentAct.textContent = currentActNum === 0
       ? '当前: 第0幕 — ' + name
       : '当前: 第' + currentActNum + '幕 — ' + name;
-    // Highlight active button
     var btns = document.querySelectorAll('.act-btn');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', parseInt(btns[i].dataset.act, 10) === currentActNum);
     }
   }
-
-  // --- Player status ---
-  socket.on('player:status', function(data) {
-    if (!data || !data.agentId) return;
-    var dot = document.getElementById('dot-' + data.agentId);
-    if (dot) {
-      dot.className = 'status-dot ' + (data.status === 'online' ? 'online' : 'offline');
-    }
-  });
-
-  // --- Player stats ---
-  socket.on('player:statsChanged', function(data) {
-    if (!data || !data.agentId) return;
-    var el = document.getElementById('stats-' + data.agentId);
-    if (el) {
-      el.textContent = 'mood: ' + (data.mood || '-') +
-        ' | conf: ' + (data.confidence != null ? data.confidence : '-') +
-        ' | energy: ' + (data.energy != null ? data.energy : '-') +
-        ' | likes: ' + (data.likes || 0);
-    }
-  });
-
-  // --- Player likes ---
-  socket.on('player:likesChanged', function(data) {
-    if (!data || !data.agentId) return;
-    playerLikes[data.agentId] = data.likes || 0;
-    updateLikesTotal();
-  });
 
   function updateLikesTotal() {
     var total = 0;
@@ -252,14 +338,7 @@
     $likesTotal.textContent = total;
   }
 
-  // --- Broadcast messages ---
-  socket.on('msg:broadcasted', function(data) {
-    if (!data) return;
-    appendMessage(data);
-  });
-
   function appendMessage(msg) {
-    // Remove empty placeholder
     var empty = $msgList.querySelector('.empty');
     if (empty) empty.remove();
 
@@ -273,13 +352,6 @@
     $msgList.appendChild(div);
     $msgList.scrollTop = $msgList.scrollHeight;
   }
-
-  // --- Product docs ---
-  socket.on('product:changed', function(data) {
-    if (!data || !data.teamId) return;
-    productData[data.teamId] = data;
-    renderProducts();
-  });
 
   function renderProducts() {
     var keys = Object.keys(productData);
@@ -299,13 +371,6 @@
     $productDocs.innerHTML = html;
   }
 
-  // --- Reviews ---
-  socket.on('review:new', function(data) {
-    if (!data) return;
-    reviews.push(data);
-    renderReviews();
-  });
-
   function renderReviews() {
     if (reviews.length === 0) return;
     var html = '';
@@ -319,21 +384,6 @@
     }
     $reviewList.innerHTML = html;
   }
-
-  // --- Danmaku count ---
-  socket.on('danmaku', function() {
-    danmakuTotal++;
-    $danmakuCount.textContent = danmakuTotal;
-  });
-
-  // --- Product locked ---
-  socket.on('product:locked', function(data) {
-    if (!data || !data.teamId) return;
-    if (productData[data.teamId]) {
-      productData[data.teamId].lockedAt = Date.now();
-      renderProducts();
-    }
-  });
 
   // --- Utility ---
   function escapeHtml(str) {

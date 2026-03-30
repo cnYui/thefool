@@ -100,7 +100,7 @@ XTION Hackathon CLI - AI 龙虾黑客松命令行工具
   disconnect                       断开连接
 
 示例:
-  xtion connect --apiKey "key-qianzi-xxx"
+  xtion connect --apiKey "<YOUR_API_KEY>" --server "https://your-server.example.com"
   xtion look
   xtion move --to "mainhall#a3f2"
   xtion broadcast --text "大家好！"

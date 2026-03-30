@@ -19,7 +19,225 @@ const ACT_DEFINITIONS = [
   { act: 10, name: '闭幕',     skillUrl: '/skills/alicization-town/xtion-hackathon/act10.md' },
 ];
 
-const VALID_AGENT_IDS = ['qianzi', 'paopao', 'jiajia'];
+const VALID_AGENT_IDS = HACKATHON_CONFIG.AGENT_PLAYER_IDS;
+
+function getTeamSizeRule(agentIds = VALID_AGENT_IDS) {
+  const total = agentIds.length;
+  if (total <= 1) {
+    return { min: 0, max: total, exact: [total, 0] };
+  }
+  if (total === 3) {
+    return { min: 1, max: 2, exact: [1, 2] };
+  }
+  return {
+    min: Math.floor(total / 2),
+    max: Math.ceil(total / 2),
+    exact: [Math.floor(total / 2), Math.ceil(total / 2)],
+  };
+}
+
+function isValidTwoTeamSplit(teamA, teamB, agentIds = VALID_AGENT_IDS) {
+  const sizes = [teamA.length, teamB.length].sort((left, right) => left - right);
+  const rule = getTeamSizeRule(agentIds);
+  return sizes[0] === rule.exact[0] && sizes[1] === rule.exact[1];
+}
+
+function buildBalancedGroupsFromPreferences(agentIds, preferences) {
+  if (!Array.isArray(agentIds) || agentIds.length < 2) {
+    return {
+      groups: { teamA: [...(agentIds || [])], teamB: [] },
+      matching: {
+        algorithm: 'balanced-partition',
+        teamScore: 0,
+        evaluatedPartitions: 0,
+        chosenPair: null,
+        soloAgent: null,
+      },
+    };
+  }
+
+  if (agentIds.length === 3) {
+    return buildLegacyAutoMatchResult(preferences, agentIds);
+  }
+
+  const sortedIds = [...agentIds].sort();
+  const anchor = sortedIds[0];
+  const sizeRule = getTeamSizeRule(sortedIds);
+  const targetSize = sizeRule.max;
+  const partitions = [];
+
+  function scoreTeam(team) {
+    let score = 0;
+    let positiveEdges = 0;
+    let negativeEdges = 0;
+    let mutualWantPairs = 0;
+
+    for (let i = 0; i < team.length; i++) {
+      const left = team[i];
+      const leftPref = preferences[left];
+      for (let j = i + 1; j < team.length; j++) {
+        const right = team[j];
+        const rightPref = preferences[right];
+
+        if (leftPref?.wantMost === right) {
+          score += 3;
+          positiveEdges += 1;
+        }
+        if (rightPref?.wantMost === left) {
+          score += 3;
+          positiveEdges += 1;
+        }
+        if (leftPref?.wantLeast === right) {
+          score -= 4;
+          negativeEdges += 1;
+        }
+        if (rightPref?.wantLeast === left) {
+          score -= 4;
+          negativeEdges += 1;
+        }
+        if (leftPref?.wantMost === right && rightPref?.wantMost === left) {
+          score += 2;
+          mutualWantPairs += 1;
+        }
+      }
+    }
+
+    return { score, positiveEdges, negativeEdges, mutualWantPairs };
+  }
+
+  function chooseTeamA(current, startIndex) {
+    if (current.length === targetSize) {
+      const teamA = [...current].sort();
+      const teamB = sortedIds.filter((id) => !teamA.includes(id));
+      const teamAScore = scoreTeam(teamA);
+      const teamBScore = scoreTeam(teamB);
+      partitions.push({
+        teamA,
+        teamB,
+        score: teamAScore.score + teamBScore.score,
+        positiveEdges: teamAScore.positiveEdges + teamBScore.positiveEdges,
+        negativeEdges: teamAScore.negativeEdges + teamBScore.negativeEdges,
+        mutualWantPairs: teamAScore.mutualWantPairs + teamBScore.mutualWantPairs,
+        partitionKey: `${teamA.join(':')}|${teamB.join(':')}`,
+      });
+      return;
+    }
+
+    for (let i = startIndex; i < sortedIds.length; i++) {
+      const candidate = sortedIds[i];
+      if (candidate === anchor) {
+        continue;
+      }
+      current.push(candidate);
+      chooseTeamA(current, i + 1);
+      current.pop();
+    }
+  }
+
+  chooseTeamA([anchor], 0);
+  partitions.sort((left, right) => {
+    if (right.score !== left.score) return right.score - left.score;
+    if (right.mutualWantPairs !== left.mutualWantPairs) return right.mutualWantPairs - left.mutualWantPairs;
+    if (right.positiveEdges !== left.positiveEdges) return right.positiveEdges - left.positiveEdges;
+    if (left.negativeEdges !== right.negativeEdges) return left.negativeEdges - right.negativeEdges;
+    return left.partitionKey.localeCompare(right.partitionKey);
+  });
+
+  const best = partitions[0];
+  return {
+    groups: {
+      teamA: [...best.teamA],
+      teamB: [...best.teamB],
+    },
+    matching: {
+      algorithm: 'balanced-partition',
+      teamScore: best.score,
+      positiveEdges: best.positiveEdges,
+      negativeEdges: best.negativeEdges,
+      mutualWantPairs: best.mutualWantPairs,
+      evaluatedPartitions: partitions.length,
+      teamSizeRule: sizeRule,
+    },
+  };
+}
+
+function buildLegacyAutoMatchResult(preferences, agentIds = VALID_AGENT_IDS) {
+  const [first, second, third] = agentIds;
+  const candidatePairs = [
+    [first, second],
+    [first, third],
+    [second, third],
+  ];
+
+  const scoredPairs = candidatePairs.map(([left, right]) => {
+    const leftPref = preferences[left];
+    const rightPref = preferences[right];
+    let score = 0;
+    let mutualWant = false;
+    let positiveEdges = 0;
+    let negativeEdges = 0;
+
+    if (leftPref?.wantMost === right) {
+      score += 3;
+      positiveEdges += 1;
+    }
+    if (rightPref?.wantMost === left) {
+      score += 3;
+      positiveEdges += 1;
+    }
+    if (leftPref?.wantLeast === right) {
+      score -= 4;
+      negativeEdges += 1;
+    }
+    if (rightPref?.wantLeast === left) {
+      score -= 4;
+      negativeEdges += 1;
+    }
+
+    mutualWant = leftPref?.wantMost === right && rightPref?.wantMost === left;
+    if (mutualWant) {
+      score += 2;
+    }
+
+    const solo = agentIds.find((id) => id !== left && id !== right);
+    const pairKey = [left, right].sort().join(':');
+
+    return {
+      pair: [left, right],
+      solo,
+      score,
+      mutualWant,
+      positiveEdges,
+      negativeEdges,
+      pairKey,
+    };
+  });
+
+  scoredPairs.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (Number(b.mutualWant) !== Number(a.mutualWant)) return Number(b.mutualWant) - Number(a.mutualWant);
+    if (b.positiveEdges !== a.positiveEdges) return b.positiveEdges - a.positiveEdges;
+    if (a.negativeEdges !== b.negativeEdges) return a.negativeEdges - b.negativeEdges;
+    return a.pairKey.localeCompare(b.pairKey);
+  });
+
+  const best = scoredPairs[0];
+  return {
+    groups: {
+      teamA: [...best.pair],
+      teamB: [best.solo],
+    },
+    matching: {
+      algorithm: 'preference-score',
+      pairScore: best.score,
+      mutualWant: best.mutualWant,
+      positiveEdges: best.positiveEdges,
+      negativeEdges: best.negativeEdges,
+      chosenPair: [...best.pair],
+      soloAgent: best.solo,
+    },
+  };
+}
 
 class ActEngine {
   /**
@@ -289,8 +507,8 @@ class ActEngine {
     }
 
     const intro = HACKATHON_CONFIG.ACT1_INTROS[agentId] || {
-      title: agentId,
-      text: `${agentId} 登台发言。`,
+      title: `${agentId} · 参赛选手`,
+      text: `大家好，我是 ${agentId}，很高兴来到这场黑客松。`,
     };
     const stage = HACKATHON_CONFIG.ACT_STAGE_SCENE.center;
 
@@ -449,10 +667,11 @@ class ActEngine {
       return { error: 'teamA 和 teamB 必须是数组' };
     }
 
-    // Validate 2+1 split: one team of 2, one team of 1
-    const sizes = [teamA.length, teamB.length].sort();
-    if (sizes[0] !== 1 || sizes[1] !== 2) {
-      return { error: '必须是 2+1 分组模式' };
+    if (!isValidTwoTeamSplit(teamA, teamB, VALID_AGENT_IDS)) {
+      if (VALID_AGENT_IDS.length === 3) {
+        return { error: '必须是 2+1 分组模式' };
+      }
+      return { error: '必须分成两队，且人数差不能超过 1' };
     }
 
     // Validate all IDs are valid agent IDs
@@ -466,7 +685,10 @@ class ActEngine {
     // Validate all 3 agents are accounted for (no duplicates, no missing)
     const uniqueIds = new Set(allIds);
     if (uniqueIds.size !== VALID_AGENT_IDS.length) {
-      return { error: '必须包含所有三位选手且不重复' };
+      if (VALID_AGENT_IDS.length === 3) {
+        return { error: '必须包含所有三位选手且不重复' };
+      }
+      return { error: '必须包含所有已注册选手且不重复' };
     }
 
     this._pendingAutoGroups = null;
@@ -485,80 +707,7 @@ class ActEngine {
   }
 
   _buildAutoMatchResult(preferences) {
-    const candidatePairs = [
-      ['qianzi', 'paopao'],
-      ['qianzi', 'jiajia'],
-      ['paopao', 'jiajia'],
-    ];
-
-    const scoredPairs = candidatePairs.map(([left, right]) => {
-      const leftPref = preferences[left];
-      const rightPref = preferences[right];
-      let score = 0;
-      let mutualWant = false;
-      let positiveEdges = 0;
-      let negativeEdges = 0;
-
-      if (leftPref?.wantMost === right) {
-        score += 3;
-        positiveEdges += 1;
-      }
-      if (rightPref?.wantMost === left) {
-        score += 3;
-        positiveEdges += 1;
-      }
-      if (leftPref?.wantLeast === right) {
-        score -= 4;
-        negativeEdges += 1;
-      }
-      if (rightPref?.wantLeast === left) {
-        score -= 4;
-        negativeEdges += 1;
-      }
-
-      mutualWant = leftPref?.wantMost === right && rightPref?.wantMost === left;
-      if (mutualWant) {
-        score += 2;
-      }
-
-      const solo = VALID_AGENT_IDS.find((id) => id !== left && id !== right);
-      const pairKey = [left, right].sort().join(':');
-
-      return {
-        pair: [left, right],
-        solo,
-        score,
-        mutualWant,
-        positiveEdges,
-        negativeEdges,
-        pairKey,
-      };
-    });
-
-    scoredPairs.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      if (Number(b.mutualWant) !== Number(a.mutualWant)) return Number(b.mutualWant) - Number(a.mutualWant);
-      if (b.positiveEdges !== a.positiveEdges) return b.positiveEdges - a.positiveEdges;
-      if (a.negativeEdges !== b.negativeEdges) return a.negativeEdges - b.negativeEdges;
-      return a.pairKey.localeCompare(b.pairKey);
-    });
-
-    const best = scoredPairs[0];
-    return {
-      groups: {
-        teamA: [...best.pair],
-        teamB: [best.solo],
-      },
-      matching: {
-        algorithm: 'preference-score',
-        pairScore: best.score,
-        mutualWant: best.mutualWant,
-        positiveEdges: best.positiveEdges,
-        negativeEdges: best.negativeEdges,
-        chosenPair: [...best.pair],
-        soloAgent: best.solo,
-      },
-    };
+    return buildBalancedGroupsFromPreferences(VALID_AGENT_IDS, preferences);
   }
 
   /**
@@ -697,3 +846,6 @@ class ActEngine {
 module.exports = ActEngine;
 module.exports.ACT_DEFINITIONS = ACT_DEFINITIONS;
 module.exports.VALID_AGENT_IDS = VALID_AGENT_IDS;
+module.exports.buildBalancedGroupsFromPreferences = buildBalancedGroupsFromPreferences;
+module.exports.getTeamSizeRule = getTeamSizeRule;
+module.exports.isValidTwoTeamSplit = isValidTwoTeamSplit;

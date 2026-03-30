@@ -18,7 +18,7 @@ class AuthGuard {
 
     if (apiKey) {
       const entry = HACKATHON_CONFIG.API_KEYS[apiKey];
-      if (entry) {
+      if (entry && entry.enabled !== false) {
         socket.identity = {
           role: entry.role,
           name: entry.name,

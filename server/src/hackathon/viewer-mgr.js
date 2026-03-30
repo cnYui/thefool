@@ -2,7 +2,6 @@
 
 const { HACKATHON_CONFIG } = require('../config/service-config');
 
-const VALID_AGENT_IDS = ['qianzi', 'paopao', 'jiajia'];
 const { DANMAKU_MAX_LENGTH, DANMAKU_COOLDOWN_MS } = HACKATHON_CONFIG;
 
 class ViewerMgr {
@@ -55,7 +54,7 @@ class ViewerMgr {
    */
   like(socket, { targetId }) {
     // Validate targetId is a valid agent ID
-    if (!targetId || !VALID_AGENT_IDS.includes(targetId)) return;
+    if (!targetId || !HACKATHON_CONFIG.AGENT_ID_SET.has(targetId)) return;
 
     const socketId = socket.id;
 

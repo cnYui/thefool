@@ -3,9 +3,6 @@
 const crypto = require('crypto');
 const { HACKATHON_CONFIG } = require('../config/service-config');
 
-const VALID_AGENT_IDS = ['qianzi', 'paopao', 'jiajia'];
-const AGENT_NAMES = { qianzi: '钳子', paopao: '泡泡', jiajia: '夹夹' };
-
 class MsgRouter {
   /**
    * @param {import('socket.io').Server} io
@@ -198,23 +195,23 @@ class MsgRouter {
     if (!this._checkLength(text)) return;
 
     // Validate agentId
-    if (!VALID_AGENT_IDS.includes(agentId)) {
+    if (!HACKATHON_CONFIG.AGENT_ID_SET.has(agentId)) {
       socket.emit('error', { message: '无效的选手 ID' });
       return;
     }
 
-    this._broadcastAs(agentId, AGENT_NAMES[agentId], text, {
+    this._broadcastAs(agentId, HACKATHON_CONFIG.AGENT_NAME_MAP[agentId] || agentId, text, {
       humanProxy: true,
       isProxy: true,
     });
   }
 
   broadcastScripted(agentId, text, extras = {}) {
-    if (!VALID_AGENT_IDS.includes(agentId)) {
+    if (!HACKATHON_CONFIG.AGENT_ID_SET.has(agentId)) {
       return false;
     }
     if (!this._checkLength(text)) return false;
-    this._broadcastAs(agentId, AGENT_NAMES[agentId], text, {
+    this._broadcastAs(agentId, HACKATHON_CONFIG.AGENT_NAME_MAP[agentId] || agentId, text, {
       scripted: true,
       stageScene: 'act1-intro',
       ...extras,

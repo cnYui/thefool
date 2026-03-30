@@ -4,7 +4,6 @@ const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const AuthGuard = require('../../src/hackathon/auth-guard');
 const { HACKATHON_CONFIG } = require('../../src/config/service-config');
-
 describe('AuthGuard', () => {
   let guard;
 
@@ -58,6 +57,26 @@ describe('AuthGuard', () => {
     it('should reject invalid API key with unauthorized error', (_, done) => {
       const socket = { handshake: { auth: { apiKey: 'invalid-key-123' } } };
       guard.authenticate(socket, (err) => {
+        assert.ok(err instanceof Error);
+        assert.equal(err.message, 'unauthorized');
+        done();
+      });
+    });
+
+    it('should reject disabled API key with unauthorized error', (_, done) => {
+      const socket = { handshake: { auth: { apiKey: 'key-disabled-test' } } };
+      const original = HACKATHON_CONFIG.API_KEYS['key-disabled-test'];
+      HACKATHON_CONFIG.API_KEYS['key-disabled-test'] = {
+        role: 'agent_player',
+        name: 'Disabled',
+        agentId: 'disabled',
+        enabled: false,
+      };
+      guard.authenticate(socket, (err) => {
+        delete HACKATHON_CONFIG.API_KEYS['key-disabled-test'];
+        if (original) {
+          HACKATHON_CONFIG.API_KEYS['key-disabled-test'] = original;
+        }
         assert.ok(err instanceof Error);
         assert.equal(err.message, 'unauthorized');
         done();

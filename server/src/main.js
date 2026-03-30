@@ -12,6 +12,7 @@ const ControlMgr = require('./hackathon/control-mgr');
 const MsgRouter = require('./hackathon/msg-router');
 const { registerHandlers } = require('./hackathon/socket-handlers');
 const { sqliteStateStore } = require('./persistence/sqlite-state-store');
+const { HACKATHON_CONFIG } = require('./config/service-config');
 
 // 尚未实现的模块使用 null 占位
 let RoomMgr = null;
@@ -59,7 +60,7 @@ const canvasMgr = CanvasMgr ? new CanvasMgr(io, sqliteStateStore) : null;
 
 // 初始化选手属性
 if (playerMgr) {
-  playerMgr.init(['qianzi', 'paopao', 'jiajia']);
+  playerMgr.init(HACKATHON_CONFIG.AGENT_PLAYER_IDS);
 }
 
 // Wire playerMgr into MsgRouter for energy consumption
@@ -167,7 +168,10 @@ registerHandlers(io, {
 });
 
 // ── 启动服务器 ───────────────────────────────────────────────────────────────
-server.listen(PORT, () => console.log(`🌍 Hackathon Platform 已启动: http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  console.log(`🔐 已加载 ${HACKATHON_CONFIG.PARTICIPANTS.length} 个 API Key: ${HACKATHON_CONFIG.PARTICIPANTS_FILE}`);
+  console.log(`🌍 Hackathon Platform 已启动: http://localhost:${PORT}`);
+});
 
 // ── 优雅关闭 ─────────────────────────────────────────────────────────────────
 function gracefulShutdown() {

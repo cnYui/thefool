@@ -1,0 +1,61 @@
+{
+  "key-admin-xxx": {
+    "role": "admin",
+    "name": "Admin",
+    "enabled": true
+  },
+  "key-qianzi-xxx": {
+    "role": "agent_player",
+    "name": "钳子",
+    "agentId": "qianzi",
+    "sprite": "Boy",
+    "enabled": true
+  },
+  "key-paopao-xxx": {
+    "role": "agent_player",
+    "name": "泡泡",
+    "agentId": "paopao",
+    "sprite": "Cavegirl",
+    "enabled": true
+  },
+  "key-jiajia-xxx": {
+    "role": "agent_player",
+    "name": "夹夹",
+    "agentId": "jiajia",
+    "sprite": "Eskimo",
+    "enabled": true
+  },
+  "key-qianzi-control-xxx": {
+    "role": "agent_control",
+    "name": "钳子控制通道",
+    "agentId": "qianzi",
+    "enabled": true
+  },
+  "key-paopao-control-xxx": {
+    "role": "agent_control",
+    "name": "泡泡控制通道",
+    "agentId": "paopao",
+    "enabled": true
+  },
+  "key-jiajia-control-xxx": {
+    "role": "agent_control",
+    "name": "夹夹控制通道",
+    "agentId": "jiajia",
+    "enabled": true
+  },
+  "key-judge-xxx": {
+    "role": "agent_judge",
+    "name": "评委龙虾",
+    "enabled": true
+  },
+  "key-organizer-xxx": {
+    "role": "agent_organizer",
+    "name": "组织者龙虾",
+    "enabled": true
+  },
+  "key-director-xxx": {
+    "role": "director",
+    "name": "导演",
+    "enabled": true
+  }
+}

@@ -1,6 +1,6 @@
 'use strict';
 
-const VALID_AGENT_IDS = ['qianzi', 'paopao', 'jiajia'];
+const { HACKATHON_CONFIG } = require('../config/service-config');
 const VALID_MOODS = ['happy', 'sad', 'angry', 'calm'];
 
 class PlayerMgr {
@@ -58,7 +58,7 @@ class PlayerMgr {
 
     if (friends !== undefined && Array.isArray(friends)) {
       const validFriends = friends.filter(
-        (f) => VALID_AGENT_IDS.includes(f) && f !== agentId
+        (f) => HACKATHON_CONFIG.AGENT_ID_SET.has(f) && f !== agentId
       );
       player.friends = validFriends;
       changed = true;
@@ -66,7 +66,7 @@ class PlayerMgr {
 
     if (rivals !== undefined && Array.isArray(rivals)) {
       const validRivals = rivals.filter(
-        (r) => VALID_AGENT_IDS.includes(r) && r !== agentId
+        (r) => HACKATHON_CONFIG.AGENT_ID_SET.has(r) && r !== agentId
       );
       player.rivals = validRivals;
       changed = true;

@@ -1,3 +1,4 @@
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
@@ -20,20 +21,60 @@ const DATA_ROOT = process.env.ALICIZATION_TOWN_SERVER_HOME
   : path.join(os.homedir(), '.agents', 'data', 'alicization-town-server');
 
 const DATABASE_FILE = path.join(DATA_ROOT, 'server-state.sqlite');
+const HACKATHON_PARTICIPANTS_FILE = process.env.ALICIZATION_TOWN_PARTICIPANTS_FILE
+  ? path.resolve(process.env.ALICIZATION_TOWN_PARTICIPANTS_FILE)
+  : path.join(__dirname, '..', '..', 'config', 'hackathon-participants.json');
+
+function loadHackathonParticipants() {
+  if (!fs.existsSync(HACKATHON_PARTICIPANTS_FILE)) {
+    throw new Error(`找不到选手配置文件: ${HACKATHON_PARTICIPANTS_FILE}`);
+  }
+
+  const raw = JSON.parse(fs.readFileSync(HACKATHON_PARTICIPANTS_FILE, 'utf8'));
+  const entries = Object.entries(raw);
+  const participants = entries.map(([apiKey, entry]) => ({ apiKey, ...entry }));
+  const apiKeys = {};
+  const agentPlayers = [];
+  const agentIdSet = new Set();
+  const agentNameMap = {};
+  const agentSpriteMap = {};
+
+  for (const participant of participants) {
+    apiKeys[participant.apiKey] = participant;
+    if (participant.agentId) {
+      agentIdSet.add(participant.agentId);
+      agentNameMap[participant.agentId] = participant.name;
+      if (participant.sprite) {
+        agentSpriteMap[participant.agentId] = participant.sprite;
+      }
+    }
+    if (participant.role === 'agent_player' && participant.agentId) {
+      agentPlayers.push(participant);
+    }
+  }
+
+  return {
+    participants,
+    apiKeys,
+    agentPlayers,
+    agentPlayerIds: agentPlayers.map((participant) => participant.agentId),
+    agentIdSet,
+    agentNameMap,
+    agentSpriteMap,
+  };
+}
+
+const hackathonParticipants = loadHackathonParticipants();
 
 const HACKATHON_CONFIG = {
-  API_KEYS: {
-    'key-admin-xxx':     { role: 'admin',           name: 'Admin' },
-    'key-qianzi-xxx':    { role: 'agent_player',    name: '钳子',  agentId: 'qianzi' },
-    'key-paopao-xxx':    { role: 'agent_player',    name: '泡泡',  agentId: 'paopao' },
-    'key-jiajia-xxx':    { role: 'agent_player',    name: '夹夹',  agentId: 'jiajia' },
-    'key-qianzi-control-xxx': { role: 'agent_control', name: '钳子控制通道', agentId: 'qianzi' },
-    'key-paopao-control-xxx': { role: 'agent_control', name: '泡泡控制通道', agentId: 'paopao' },
-    'key-jiajia-control-xxx': { role: 'agent_control', name: '夹夹控制通道', agentId: 'jiajia' },
-    'key-judge-xxx':     { role: 'agent_judge',     name: '评委龙虾' },
-    'key-organizer-xxx': { role: 'agent_organizer', name: '组织者龙虾' },
-    'key-director-xxx':  { role: 'director',         name: '导演' },
-  },
+  API_KEYS: hackathonParticipants.apiKeys,
+  PARTICIPANTS_FILE: HACKATHON_PARTICIPANTS_FILE,
+  PARTICIPANTS: hackathonParticipants.participants,
+  AGENT_PLAYERS: hackathonParticipants.agentPlayers,
+  AGENT_PLAYER_IDS: hackathonParticipants.agentPlayerIds,
+  AGENT_ID_SET: hackathonParticipants.agentIdSet,
+  AGENT_NAME_MAP: hackathonParticipants.agentNameMap,
+  AGENT_SPRITE_MAP: hackathonParticipants.agentSpriteMap,
   CANVAS_SIZE: 32,
   MSG_RATE_LIMIT: 5,
   MSG_MAX_LENGTH: 500,
@@ -49,7 +90,7 @@ const HACKATHON_CONFIG = {
     introHoldMs: 7000,
     closingHoldMs: 1800,
   },
-  ACT1_SCRIPT_ORDER: ['qianzi', 'paopao', 'jiajia'],
+  ACT1_SCRIPT_ORDER: hackathonParticipants.agentPlayerIds,
   ACT1_INTROS: {
     qianzi: {
       title: '钳子 · 系统搭建者',

@@ -8,6 +8,7 @@
  */
 
 const worldEngine = require('../engine/world-engine');
+const { HACKATHON_CONFIG } = require('../config/service-config');
 
 const AGENT_ROLES = ['agent_player', 'agent_judge', 'agent_organizer'];
 
@@ -55,7 +56,7 @@ function registerHandlers(io, modules) {
     // --- Agent_Player: create world-engine player and broadcast online status ---
     if (role === 'agent_player') {
       // Join the world as a player
-      const sprite = ['Boy', 'Cavegirl', 'Eskimo'][['qianzi', 'paopao', 'jiajia'].indexOf(agentId)] || 'Boy';
+      const sprite = HACKATHON_CONFIG.AGENT_SPRITE_MAP[agentId] || 'Boy';
       worldEngine.join(agentId, name, sprite, { trackActivity: true });
       
       io.emit('player:status', {
